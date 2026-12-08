@@ -14,6 +14,8 @@
 <main class="wrap">
 <section class="panel">
 <div class="topline"><strong>レシピ</strong><span class="badge" id="saveState">自動保存</span></div>
+<label for="recipeSelect">登録済みレシピ</label><div class="row"><select id="recipeSelect" style="width:100%;padding:11px;border:1px solid #ddd5c9;border-radius:10px;background:white;font:inherit"></select><button id="newRecipeBtn">＋ 新規</button></div>
+<div class="row" style="margin-top:8px"><button id="duplicateRecipeBtn">レシピを複製</button><button id="deleteRecipeBtn" class="danger">レシピを削除</button></div>
 <label for="recipeName">レシピ名</label><input id="recipeName" value="いつもの土鍋ごはん">
 <label for="recipeNote">メモ</label><textarea id="recipeNote" rows="2" placeholder="米の量や水加減など"></textarea>
 <div class="row" style="margin-top:12px"><button id="sampleBtn">土鍋ごはんの例に戻す</button><button id="shareBtn">共有URLをコピー</button></div>
@@ -29,13 +31,30 @@
 <script>
 const $=id=>document.getElementById(id);
 const sample=()=>[{name:"沸騰するまで",desc:"中火〜強火。沸騰したら次へ",seconds:0},{name:"弱火で炊く",desc:"沸騰したら弱火にする",seconds:600},{name:"蒸らす",desc:"火を止めて蓋をしたまま蒸らす",seconds:900}];
-let recipe={name:"いつもの土鍋ごはん",note:"",steps:sample()},index=0,remaining=0,deadline=0,running=false,interval=null;
-function load(){try{const x=JSON.parse(localStorage.getItem("cooking-timer"));if(x?.steps?.length)recipe=x}catch{}}
-function save(){localStorage.setItem("cooking-timer",JSON.stringify(recipe));$("saveState").textContent="保存済み"}
+let recipes=[],activeId="",recipe=null,index=0,remaining=0,deadline=0,running=false,interval=null;
+const makeId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+function load(){
+ try{
+  const raw=JSON.parse(localStorage.getItem("cooking-timer"));
+  if(Array.isArray(raw?.recipes)&&raw.recipes.length){recipes=raw.recipes;activeId=raw.activeId||recipes[0].id}
+  else if(raw?.steps?.length){recipes=[{id:makeId(),...raw}];activeId=recipes[0].id}
+ }catch{}
+ if(!recipes.length){recipes=[{id:makeId(),name:"いつもの土鍋ごはん",note:"",steps:sample()}];activeId=recipes[0].id}
+ recipe=recipes.find(r=>r.id===activeId)||recipes[0];activeId=recipe.id;
+}
+function save(){
+ localStorage.setItem("cooking-timer",JSON.stringify({recipes,activeId}));
+ $("saveState").textContent="保存済み";
+}
+function drawRecipeSelect(){
+ const sel=$("recipeSelect");sel.innerHTML="";
+ recipes.forEach(r=>{const o=document.createElement("option");o.value=r.id;o.textContent=r.name||"名前のないレシピ";sel.append(o)});
+ sel.value=activeId;
+}
 function fmt(s){return Math.floor(s/60).toString().padStart(2,"0")+":"+Math.floor(s%60).toString().padStart(2,"0")}
 function current(){return recipe.steps[index]}
 function draw(){
-$("recipeName").value=recipe.name;$("recipeNote").value=recipe.note;
+drawRecipeSelect();$("recipeName").value=recipe.name;$("recipeNote").value=recipe.note;
 $("progress").textContent="工程 "+(index+1)+" / "+recipe.steps.length;
 $("currentName").textContent=current()?.name||"完了";$("currentDesc").textContent=current()?.desc||"おつかれさまでした";
 $("clock").textContent=current()?.seconds?fmt(remaining||current().seconds):"手動";
@@ -54,15 +73,19 @@ if(a==="up"&&i>0)[recipe.steps[i-1],recipe.steps[i]]=[recipe.steps[i],recipe.ste
 if(a==="down"&&i<recipe.steps.length-1)[recipe.steps[i+1],recipe.steps[i]]=[recipe.steps[i],recipe.steps[i+1]];
 if(a==="edit"){const n=prompt("工程名",s.name);if(n===null)return;const d=prompt("説明・火加減",s.desc);if(d===null)return;const m=prompt("時間（分）。空欄または0なら手動",s.seconds?s.seconds/60:"");if(m===null)return;s.name=n;s.desc=d;s.seconds=Math.max(0,Math.round(Number(m)*60)||0)}
 save();draw()}
-$("recipeName").oninput=e=>{recipe.name=e.target.value;save()};
+$("recipeSelect").onchange=e=>{stop();activeId=e.target.value;recipe=recipes.find(r=>r.id===activeId);index=0;remaining=current()?.seconds||0;save();draw()};
+$("newRecipeBtn").onclick=()=>{const name=prompt("新しいレシピ名","新しいレシピ");if(!name)return;stop();const r={id:makeId(),name,note:"",steps:[{name:"最初の工程",desc:"",seconds:0}]};recipes.push(r);activeId=r.id;recipe=r;index=0;remaining=0;save();draw()};
+$("duplicateRecipeBtn").onclick=()=>{const copy={...JSON.parse(JSON.stringify(recipe)),id:makeId(),name:(recipe.name||"レシピ")+"（コピー）"};recipes.push(copy);stop();activeId=copy.id;recipe=copy;index=0;remaining=current()?.seconds||0;save();draw()};
+$("deleteRecipeBtn").onclick=()=>{if(recipes.length===1)return alert("最後の1件は削除できません");if(!confirm("「"+recipe.name+"」を削除しますか？"))return;stop();recipes=recipes.filter(r=>r.id!==activeId);recipe=recipes[0];activeId=recipe.id;index=0;remaining=current()?.seconds||0;save();draw()};
+$("recipeName").oninput=e=>{recipe.name=e.target.value;drawRecipeSelect();save()};
 $("recipeNote").oninput=e=>{recipe.note=e.target.value;save()};
 $("addBtn").onclick=()=>{const name=prompt("工程名","新しい工程");if(!name)return;const desc=prompt("説明・火加減","");if(desc===null)return;const m=prompt("時間（分）。空欄または0なら手動","");recipe.steps.push({name,desc,seconds:Math.max(0,Math.round(Number(m)*60)||0)});index=recipe.steps.length-1;remaining=current().seconds;save();draw()};
 $("startBtn").onclick=start;
 $("pauseBtn").onclick=()=>{if(running){remaining=Math.max(0,Math.ceil((deadline-Date.now())/1000));stop();draw();$("clock").textContent=fmt(remaining)}else start()};
 $("nextBtn").onclick=next;
-$("sampleBtn").onclick=()=>{if(confirm("現在のレシピをサンプルに戻しますか？")){stop();recipe={name:"いつもの土鍋ごはん",note:"",steps:sample()};index=0;remaining=0;save();draw()}};
+$("sampleBtn").onclick=()=>{if(confirm("現在のレシピをサンプル内容に戻しますか？")){stop();recipe.name="いつもの土鍋ごはん";recipe.note="";recipe.steps=sample();index=0;remaining=0;save();draw()}};
 $("shareBtn").onclick=async()=>{const data=btoa(unescape(encodeURIComponent(JSON.stringify(recipe)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");const url=location.origin+location.pathname+"#recipe="+data;try{await navigator.clipboard.writeText(url);alert("共有URLをコピーしました")}catch{prompt("このURLをコピーしてください",url)}};
-function importHash(){const m=location.hash.match(/recipe=([^&]+)/);if(m){try{const b=m[1].replace(/-/g,"+").replace(/_/g,"/");const x=JSON.parse(decodeURIComponent(escape(atob(b))));if(x.steps?.length)recipe=x}catch{}}}
+function importHash(){const m=location.hash.match(/recipe=([^&]+)/);if(m){try{const b=m[1].replace(/-/g,"+").replace(/_/g,"/");const x=JSON.parse(decodeURIComponent(escape(atob(b))));if(x.steps?.length){recipes=[{id:makeId(),...x}];activeId=recipes[0].id;recipe=recipes[0]}}catch{}}}
 load();importHash();remaining=current()?.seconds||0;save();draw();
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&running)tick()});
 </script>
