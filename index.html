@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f7f4ee">
+<title>料理の工程タイマー</title>
+<style>
+:root{font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif;color:#24231f;background:#f7f4ee;font-synthesis:none}*{box-sizing:border-box}body{margin:0}header{padding:24px 18px 18px;background:#fffaf1;border-bottom:1px solid #e8e0d4}header,.wrap{max-width:760px;margin:auto}h1{font-size:1.5rem;margin:0 0 5px}header p{margin:0;color:#746e64;font-size:.9rem}.wrap{padding:18px}.panel{background:white;border:1px solid #e8e1d7;border-radius:18px;padding:18px;margin-bottom:16px;box-shadow:0 4px 18px #3c2b1408}.muted{color:#81796e;font-size:.9rem}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row>*{flex:1}button,input,textarea{font:inherit}button{border:0;border-radius:12px;padding:12px 15px;background:#eee9df;color:#29251f;font-weight:650;cursor:pointer}button.primary{background:#315c48;color:white}button.danger{background:#fae9e5;color:#9a3929}button:disabled{opacity:.45}input,textarea{width:100%;border:1px solid #ddd5c9;border-radius:10px;padding:11px;background:#fff}label{display:block;font-size:.86rem;color:#625b51;margin:12px 0 5px}.step{border:1px solid #eee7dc;border-radius:13px;padding:13px;margin:10px 0}.step h3{font-size:1rem;margin:0 0 4px}.step p{margin:4px 0;color:#746e64;font-size:.88rem}.step.active{border-color:#477b5c;background:#f3f8f2}.time{font-size:clamp(3rem,13vw,5.2rem);font-variant-numeric:tabular-nums;text-align:center;font-weight:750;letter-spacing:-.05em;margin:8px}.center{text-align:center}.big{font-size:1.1rem;font-weight:700}.hidden{display:none}.step-actions{display:flex;gap:6px;margin-top:8px}.step-actions button{padding:7px 10px;font-size:.85rem}.topline{display:flex;justify-content:space-between;gap:10px;align-items:center}.badge{font-size:.78rem;background:#f1eee8;border-radius:30px;padding:5px 9px}.fieldrow{display:grid;grid-template-columns:1fr 110px;gap:9px}@media(max-width:480px){.wrap{padding:12px}.panel{padding:14px}.row button{min-width:30%}}
+</style>
+</head>
+<body>
+<header><h1>🍲 料理の工程タイマー</h1><p>火加減も時間も、自分のレシピに合わせて。</p></header>
+<main class="wrap">
+<section class="panel">
+<div class="topline"><strong>レシピ</strong><span class="badge" id="saveState">自動保存</span></div>
+<label for="recipeName">レシピ名</label><input id="recipeName" value="いつもの土鍋ごはん">
+<label for="recipeNote">メモ</label><textarea id="recipeNote" rows="2" placeholder="米の量や水加減など"></textarea>
+<div class="row" style="margin-top:12px"><button id="sampleBtn">土鍋ごはんの例に戻す</button><button id="shareBtn">共有URLをコピー</button></div>
+</section>
+<section class="panel center">
+<div class="muted" id="progress">工程 1 / 3</div><div class="big" id="currentName">沸騰するまで</div><div class="muted" id="currentDesc">中火〜強火。沸騰したら次へ</div>
+<div class="time" id="clock">手動</div><div class="muted" id="timerHint">目安を見ながら、沸騰したら次へ</div>
+<div class="row" style="margin-top:14px"><button id="startBtn" class="primary">タイマー開始</button><button id="pauseBtn">一時停止</button><button id="nextBtn">次の工程へ →</button></div>
+</section>
+<section class="panel"><div class="topline"><strong>工程一覧</strong><button id="addBtn">＋ 工程を追加</button></div><div id="steps"></div></section>
+<section class="panel"><strong>使い方</strong><p class="muted">時間を設定した工程はカウントダウン、時間を空欄にした工程は手動で進みます。レシピはこの端末に自動保存されます。共有URLにはレシピ内容が含まれます。</p></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const sample=()=>[{name:"沸騰するまで",desc:"中火〜強火。沸騰したら次へ",seconds:0},{name:"弱火で炊く",desc:"沸騰したら弱火にする",seconds:600},{name:"蒸らす",desc:"火を止めて蓋をしたまま蒸らす",seconds:900}];
+let recipe={name:"いつもの土鍋ごはん",note:"",steps:sample()},index=0,remaining=0,deadline=0,running=false,interval=null;
+function load(){try{const x=JSON.parse(localStorage.getItem("cooking-timer"));if(x?.steps?.length)recipe=x}catch{}}
+function save(){localStorage.setItem("cooking-timer",JSON.stringify(recipe));$("saveState").textContent="保存済み"}
+function fmt(s){return Math.floor(s/60).toString().padStart(2,"0")+":"+Math.floor(s%60).toString().padStart(2,"0")}
+function current(){return recipe.steps[index]}
+function draw(){
+$("recipeName").value=recipe.name;$("recipeNote").value=recipe.note;
+$("progress").textContent="工程 "+(index+1)+" / "+recipe.steps.length;
+$("currentName").textContent=current()?.name||"完了";$("currentDesc").textContent=current()?.desc||"おつかれさまでした";
+$("clock").textContent=current()?.seconds?fmt(remaining||current().seconds):"手動";
+$("timerHint").textContent=current()?.seconds?(running?"カウントダウン中": "設定時間 "+fmt(current().seconds)):"目安を見ながら、終わったら次へ";
+$("startBtn").disabled=!current()?.seconds||running;$("pauseBtn").disabled=!running;$("nextBtn").disabled=!current();
+$("steps").innerHTML="";
+recipe.steps.forEach((s,i)=>{const el=document.createElement("div");el.className="step"+(i===index?" active":"");el.innerHTML='<div class="topline"><h3></h3><span class="badge"></span></div><p></p><div class="step-actions"><button data-act="up">↑</button><button data-act="down">↓</button><button data-act="edit">編集</button><button data-act="del" class="danger">削除</button></div>';el.querySelector("h3").textContent=(i+1)+". "+s.name;el.querySelector(".badge").textContent=s.seconds?fmt(s.seconds):"手動";el.querySelector("p").textContent=s.desc;el.querySelectorAll("button").forEach(b=>{b.onclick=()=>act(i,b.dataset.act)});$("steps").append(el)});
+}
+function stop(){running=false;clearInterval(interval);interval=null}
+function tick(){remaining=Math.max(0,Math.ceil((deadline-Date.now())/1000));$("clock").textContent=fmt(remaining);if(!remaining){stop();beep();$("timerHint").textContent="時間になりました。次の工程へ進んでください";draw();$("timerHint").textContent="時間になりました。次の工程へ進んでください"}}
+function beep(){try{const c=new(window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=880;g.gain.value=.12;o.start();o.stop(c.currentTime+.45)}catch{}}
+function start(){if(!current()?.seconds)return;remaining=remaining||current().seconds;deadline=Date.now()+remaining*1000;running=true;interval=setInterval(tick,200);draw();tick()}
+function next(){stop();if(index<recipe.steps.length-1){index++;remaining=current().seconds}else{index=recipe.steps.length-1;remaining=0;$("currentName").textContent="全工程完了！"}draw()}
+function act(i,a){const s=recipe.steps[i];if(a==="del"){if(recipe.steps.length===1)return alert("工程は最低1つ必要です");recipe.steps.splice(i,1);if(index>=recipe.steps.length)index=recipe.steps.length-1}
+if(a==="up"&&i>0)[recipe.steps[i-1],recipe.steps[i]]=[recipe.steps[i],recipe.steps[i-1]];
+if(a==="down"&&i<recipe.steps.length-1)[recipe.steps[i+1],recipe.steps[i]]=[recipe.steps[i],recipe.steps[i+1]];
+if(a==="edit"){const n=prompt("工程名",s.name);if(n===null)return;const d=prompt("説明・火加減",s.desc);if(d===null)return;const m=prompt("時間（分）。空欄または0なら手動",s.seconds?s.seconds/60:"");if(m===null)return;s.name=n;s.desc=d;s.seconds=Math.max(0,Math.round(Number(m)*60)||0)}
+save();draw()}
+$("recipeName").oninput=e=>{recipe.name=e.target.value;save()};
+$("recipeNote").oninput=e=>{recipe.note=e.target.value;save()};
+$("addBtn").onclick=()=>{const name=prompt("工程名","新しい工程");if(!name)return;const desc=prompt("説明・火加減","");if(desc===null)return;const m=prompt("時間（分）。空欄または0なら手動","");recipe.steps.push({name,desc,seconds:Math.max(0,Math.round(Number(m)*60)||0)});index=recipe.steps.length-1;remaining=current().seconds;save();draw()};
+$("startBtn").onclick=start;
+$("pauseBtn").onclick=()=>{if(running){remaining=Math.max(0,Math.ceil((deadline-Date.now())/1000));stop();draw();$("clock").textContent=fmt(remaining)}else start()};
+$("nextBtn").onclick=next;
+$("sampleBtn").onclick=()=>{if(confirm("現在のレシピをサンプルに戻しますか？")){stop();recipe={name:"いつもの土鍋ごはん",note:"",steps:sample()};index=0;remaining=0;save();draw()}};
+$("shareBtn").onclick=async()=>{const data=btoa(unescape(encodeURIComponent(JSON.stringify(recipe)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");const url=location.origin+location.pathname+"#recipe="+data;try{await navigator.clipboard.writeText(url);alert("共有URLをコピーしました")}catch{prompt("このURLをコピーしてください",url)}};
+function importHash(){const m=location.hash.match(/recipe=([^&]+)/);if(m){try{const b=m[1].replace(/-/g,"+").replace(/_/g,"/");const x=JSON.parse(decodeURIComponent(escape(atob(b))));if(x.steps?.length)recipe=x}catch{}}}
+load();importHash();remaining=current()?.seconds||0;save();draw();
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&running)tick()});
+</script>
+</body></html>
